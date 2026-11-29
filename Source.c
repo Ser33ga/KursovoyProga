@@ -1,4 +1,4 @@
-#define _CRT_SECURE_NO_WARNINGS
+п»ї#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <locale.h>
 #include <math.h>
@@ -58,7 +58,10 @@ int main(void) {
     int choice, new_n, new_k, ch;
     float limit, new_l;
 
-    setlocale(LC_CTYPE, "RUS");
+    if (setlocale(LC_ALL, "") == NULL) {
+        setlocale(LC_CTYPE, "Russian_Russia.1251");
+    }
+    setlocale(LC_NUMERIC, "C");
 
     n = 0;
     k = DEFAULT_K;
@@ -67,20 +70,25 @@ int main(void) {
     is_calculated = 0;
     inc_count = 0;
     err_count = 0;
+    choice = INVALID_CHOICE;
+    new_n = 0;
+    new_k = DEFAULT_K;
+    new_l = DEFAULT_L;
+    ch = 0;
 
-    printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ2).\n");
-    printf("Выполняет расчет показателя Q для WEB, DBS, IOP и выявление инцидентов.\n\n");
+    printf("РџСЂРѕРіСЂР°РјРјР° РєРѕРЅС‚СЂРѕР»СЏ РѕР±Р»Р°С‡РЅРѕР№ РёРЅС„СЂР°СЃС‚СЂСѓРєС‚СѓСЂС‹ (Р’Р°СЂРёР°РЅС‚ 3, РљРў2).\n");
+    printf("Р’С‹РїРѕР»РЅСЏРµС‚ СЂР°СЃС‡РµС‚ РїРѕРєР°Р·Р°С‚РµР»СЏ Q РґР»СЏ WEB, DBS, IOP Рё РІС‹СЏРІР»РµРЅРёРµ РёРЅС†РёРґРµРЅС‚РѕРІ.\n\n");
 
     do {
-        printf("Текущий режим: отсчетов n = %d, шаг k = %d, порог L = %.2f%%\n", n, k, limit);
-        printf("Меню режима работы:\n");
-        printf("1 - Загрузить тестовый набор варианта 3 (5 отсчетов)\n");
-        printf("2 - Ввести временной ряд вручную\n");
-        printf("3 - Настроить параметры анализа (шаг k и порог L)\n");
-        printf("4 - Выполнить расчет и вывести результаты анализа\n");
-        printf("5 - Показать журнал инцидентов\n");
-        printf("0 - Выход\n");
-        printf("Ваш выбор: ");
+        printf("РўРµРєСѓС‰РёР№ СЂРµР¶РёРј: РѕС‚СЃС‡РµС‚РѕРІ n = %d, С€Р°Рі k = %d, РїРѕСЂРѕРі L = %.2f%%\n", n, k, limit);
+        printf("РњРµРЅСЋ СЂРµР¶РёРјР° СЂР°Р±РѕС‚С‹:\n");
+        printf("1 - Р—Р°РіСЂСѓР·РёС‚СЊ С‚РµСЃС‚РѕРІС‹Р№ РЅР°Р±РѕСЂ РІР°СЂРёР°РЅС‚Р° 3 (5 РѕС‚СЃС‡РµС‚РѕРІ)\n");
+        printf("2 - Р’РІРµСЃС‚Рё РІСЂРµРјРµРЅРЅРѕР№ СЂСЏРґ РІСЂСѓС‡РЅСѓСЋ\n");
+        printf("3 - РќР°СЃС‚СЂРѕРёС‚СЊ РїР°СЂР°РјРµС‚СЂС‹ Р°РЅР°Р»РёР·Р° (С€Р°Рі k Рё РїРѕСЂРѕРі L)\n");
+        printf("4 - Р’С‹РїРѕР»РЅРёС‚СЊ СЂР°СЃС‡РµС‚ Рё РІС‹РІРµСЃС‚Рё СЂРµР·СѓР»СЊС‚Р°С‚С‹ Р°РЅР°Р»РёР·Р°\n");
+        printf("5 - РџРѕРєР°Р·Р°С‚СЊ Р¶СѓСЂРЅР°Р» РёРЅС†РёРґРµРЅС‚РѕРІ\n");
+        printf("0 - Р’С‹С…РѕРґ\n");
+        printf("Р’Р°С€ РІС‹Р±РѕСЂ: ");
 
         if (scanf("%d", &choice) != 1) {
             while ((ch = getchar()) != '\n' && ch != EOF);
@@ -92,7 +100,7 @@ int main(void) {
             n = load_test_data(web, dbs, iop);
             has_data = 1;
             is_calculated = 0;
-            printf("\nЗагружен тестовый набор варианта 3 (%d отсчетов).\n", n);
+            printf("\nР—Р°РіСЂСѓР¶РµРЅ С‚РµСЃС‚РѕРІС‹Р№ РЅР°Р±РѕСЂ РІР°СЂРёР°РЅС‚Р° 3 (%d РѕС‚СЃС‡РµС‚РѕРІ).\n", n);
             print_telemetry(web, dbs, iop, n);
             break;
 
@@ -102,38 +110,38 @@ int main(void) {
                 n = new_n;
                 has_data = 1;
                 is_calculated = 0;
-                printf("\nВведено отсчетов: %d.\n", n);
+                printf("\nР’РІРµРґРµРЅРѕ РѕС‚СЃС‡РµС‚РѕРІ: %d.\n", n);
                 print_telemetry(web, dbs, iop, n);
             }
             break;
 
         case MENU_SETTINGS:
-            printf("\nТекущие параметры: шаг k = %d, порог L = %.2f%%\n", k, limit);
-            printf("Введите новый шаг сравнения k (от 1 до %d): ", MAX_POINTS - 1);
+            printf("\nРўРµРєСѓС‰РёРµ РїР°СЂР°РјРµС‚СЂС‹: С€Р°Рі k = %d, РїРѕСЂРѕРі L = %.2f%%\n", k, limit);
+            printf("Р’РІРµРґРёС‚Рµ РЅРѕРІС‹Р№ С€Р°Рі СЃСЂР°РІРЅРµРЅРёСЏ k (РѕС‚ 1 РґРѕ %d): ", MAX_POINTS - 1);
             if (scanf("%d", &new_k) != 1 || new_k < 1 || new_k >= MAX_POINTS) {
                 while ((ch = getchar()) != '\n' && ch != EOF);
-                printf("Ошибка: шаг k должен быть целым числом от 1 до %d.\n\n", MAX_POINTS - 1);
+                printf("РћС€РёР±РєР°: С€Р°Рі k РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ С†РµР»С‹Рј С‡РёСЃР»РѕРј РѕС‚ 1 РґРѕ %d.\n\n", MAX_POINTS - 1);
                 break;
             }
-            printf("Введите новый порог L (%%, больше 0): ");
+            printf("Р’РІРµРґРёС‚Рµ РЅРѕРІС‹Р№ РїРѕСЂРѕРі L (%%, Р±РѕР»СЊС€Рµ 0): ");
             if (scanf("%f", &new_l) != 1 || !isfinite(new_l) || new_l <= 0.0f) {
                 while ((ch = getchar()) != '\n' && ch != EOF);
-                printf("Ошибка: порог L должен быть положительным числом.\n\n");
+                printf("РћС€РёР±РєР°: РїРѕСЂРѕРі L РґРѕР»Р¶РµРЅ Р±С‹С‚СЊ РїРѕР»РѕР¶РёС‚РµР»СЊРЅС‹Рј С‡РёСЃР»РѕРј.\n\n");
                 break;
             }
             k = new_k;
             limit = new_l;
             is_calculated = 0;
-            printf("Параметры обновлены: k = %d, L = %.2f%%\n", k, limit);
+            printf("РџР°СЂР°РјРµС‚СЂС‹ РѕР±РЅРѕРІР»РµРЅС‹: k = %d, L = %.2f%%\n", k, limit);
             if (has_data && k >= n) {
-                printf("Предупреждение: при k >= n (%d >= %d) для всех отсчетов не хватит предыстории.\n", k, n);
+                printf("РџСЂРµРґСѓРїСЂРµР¶РґРµРЅРёРµ: РїСЂРё k >= n (%d >= %d) РґР»СЏ РІСЃРµС… РѕС‚СЃС‡РµС‚РѕРІ РЅРµ С…РІР°С‚РёС‚ РїСЂРµРґС‹СЃС‚РѕСЂРёРё.\n", k, n);
             }
             printf("\n");
             break;
 
         case MENU_ANALYZE:
             if (!has_data) {
-                printf("\nДанные телеметрии не загружены. Выберите пункт 1 или 2.\n\n");
+                printf("\nР”Р°РЅРЅС‹Рµ С‚РµР»РµРјРµС‚СЂРёРё РЅРµ Р·Р°РіСЂСѓР¶РµРЅС‹. Р’С‹Р±РµСЂРёС‚Рµ РїСѓРЅРєС‚ 1 РёР»Рё 2.\n\n");
                 break;
             }
             err_count = 0;
@@ -143,22 +151,22 @@ int main(void) {
             inc_count = collect_incidents(state_web, state_dbs, state_iop, n, incidents);
             is_calculated = 1;
 
-            printf("\nРезультаты анализа (отсчетов: %d, шаг k = %d, порог L = %.2f%%):\n", n, k, limit);
+            printf("\nР РµР·СѓР»СЊС‚Р°С‚С‹ Р°РЅР°Р»РёР·Р° (РѕС‚СЃС‡РµС‚РѕРІ: %d, С€Р°Рі k = %d, РїРѕСЂРѕРі L = %.2f%%):\n", n, k, limit);
             print_component_report("WEB", web, q_web, st_web, state_web, n);
             print_component_report("DBS", dbs, q_dbs, st_dbs, state_dbs, n);
             print_component_report("IOP", iop, q_iop, st_iop, state_iop, n);
-            printf("\nОшибок вычисления формулы: %d\n", err_count);
+            printf("\nРћС€РёР±РѕРє РІС‹С‡РёСЃР»РµРЅРёСЏ С„РѕСЂРјСѓР»С‹: %d\n", err_count);
             print_incidents(incidents, inc_count);
             printf("\n");
             break;
 
         case MENU_INCIDENTS:
             if (!has_data) {
-                printf("\nДанные телеметрии не загружены. Выберите пункт 1 или 2.\n\n");
+                printf("\nР”Р°РЅРЅС‹Рµ С‚РµР»РµРјРµС‚СЂРёРё РЅРµ Р·Р°РіСЂСѓР¶РµРЅС‹. Р’С‹Р±РµСЂРёС‚Рµ РїСѓРЅРєС‚ 1 РёР»Рё 2.\n\n");
                 break;
             }
             if (!is_calculated) {
-                printf("\nСначала выполните расчет анализа (пункт 4).\n\n");
+                printf("\nРЎРЅР°С‡Р°Р»Р° РІС‹РїРѕР»РЅРёС‚Рµ СЂР°СЃС‡РµС‚ Р°РЅР°Р»РёР·Р° (РїСѓРЅРєС‚ 4).\n\n");
                 break;
             }
             printf("\n");
@@ -167,11 +175,11 @@ int main(void) {
             break;
 
         case MENU_EXIT:
-            printf("Завершение работы программы.\n");
+            printf("Р—Р°РІРµСЂС€РµРЅРёРµ СЂР°Р±РѕС‚С‹ РїСЂРѕРіСЂР°РјРјС‹.\n");
             break;
 
         default:
-            printf("\nНеверный пункт меню. Повторите выбор.\n\n");
+            printf("\nРќРµРІРµСЂРЅС‹Р№ РїСѓРЅРєС‚ РјРµРЅСЋ. РџРѕРІС‚РѕСЂРёС‚Рµ РІС‹Р±РѕСЂ.\n\n");
             break;
         }
     } while (choice != MENU_EXIT);
@@ -296,19 +304,19 @@ int input_series(float web[], float dbs[], float iop[], int max_points) {
     int count, i, ch;
     float w, d, p;
 
-    printf("\nВведите количество отсчетов (от 1 до %d): ", max_points);
+    printf("\nР’РІРµРґРёС‚Рµ РєРѕР»РёС‡РµСЃС‚РІРѕ РѕС‚СЃС‡РµС‚РѕРІ (РѕС‚ 1 РґРѕ %d): ", max_points);
     if (scanf("%d", &count) != 1 || count < 1 || count > max_points) {
         while ((ch = getchar()) != '\n' && ch != EOF);
-        printf("Ошибка: количество отсчетов должно быть от 1 до %d.\n\n", max_points);
+        printf("РћС€РёР±РєР°: РєРѕР»РёС‡РµСЃС‚РІРѕ РѕС‚СЃС‡РµС‚РѕРІ РґРѕР»Р¶РЅРѕ Р±С‹С‚СЊ РѕС‚ 1 РґРѕ %d.\n\n", max_points);
         return 0;
     }
 
     i = 0;
     while (i < count) {
-        printf("Отсчет %d (WEB DBS IOP): ", i + 1);
+        printf("РћС‚СЃС‡РµС‚ %d (WEB DBS IOP): ", i + 1);
         if (scanf("%f %f %f", &w, &d, &p) != INPUT_TRIPLE) {
             while ((ch = getchar()) != '\n' && ch != EOF);
-            printf("Ошибка ввода. Введите три числа для отсчета %d.\n", i + 1);
+            printf("РћС€РёР±РєР° РІРІРѕРґР°. Р’РІРµРґРёС‚Рµ С‚СЂРё С‡РёСЃР»Р° РґР»СЏ РѕС‚СЃС‡РµС‚Р° %d.\n", i + 1);
         } else {
             web[i] = w;
             dbs[i] = d;
@@ -323,8 +331,8 @@ int input_series(float web[], float dbs[], float iop[], int max_points) {
 void print_telemetry(float web[], float dbs[], float iop[], int n) {
     int i;
 
-    printf("\nИсходные данные телеметрии:\n");
-    printf("%-7s %-10s %-10s %-10s\n", "Отсчет", "WEB", "DBS", "IOP");
+    printf("\nРСЃС…РѕРґРЅС‹Рµ РґР°РЅРЅС‹Рµ С‚РµР»РµРјРµС‚СЂРёРё:\n");
+    printf("%-7s %-10s %-10s %-10s\n", "РћС‚СЃС‡РµС‚", "WEB", "DBS", "IOP");
     for (i = 0; i < n; i++) {
         printf("%-7d %-10.2f %-10.2f %-10.2f\n", i + 1, web[i], dbs[i], iop[i]);
     }
@@ -334,26 +342,26 @@ void print_telemetry(float web[], float dbs[], float iop[], int n) {
 void print_component_report(const char name[], float x[], float q[], int status[], int state[], int n) {
     int i;
 
-    printf("\nКомпонент %s:\n", name);
-    printf("%-7s %-10s %-14s %-12s\n", "Отсчет", "Значение", "Q (%)", "Состояние");
+    printf("\nРљРѕРјРїРѕРЅРµРЅС‚ %s:\n", name);
+    printf("%-7s %-10s %-14s %-12s\n", "РћС‚СЃС‡РµС‚", "Р—РЅР°С‡РµРЅРёРµ", "Q (%)", "РЎРѕСЃС‚РѕСЏРЅРёРµ");
     for (i = 0; i < n; i++) {
         printf("%-7d %-10.2f ", i + 1, x[i]);
         if (status[i] == STATUS_NO_HISTORY) {
             printf("%-14s ", "--- (i < k)");
         } else if (status[i] == STATUS_DIV_ZERO) {
-            printf("%-14s ", "ОШИБКА (/0)");
+            printf("%-14s ", "РћРЁРР‘РљРђ (/0)");
         } else if (status[i] == STATUS_INVALID) {
-            printf("%-14s ", "ОШИБКА (число)");
+            printf("%-14s ", "РћРЁРР‘РљРђ (С‡РёСЃР»Рѕ)");
         } else {
             printf("%-+14.2f ", q[i]);
         }
 
         if (state[i] == STATE_ALARM) {
-            printf("ТРЕВОГА\n");
+            printf("РўР Р•Р’РћР“Рђ\n");
         } else if (state[i] == STATE_ERROR) {
-            printf("ОШИБКА\n");
+            printf("РћРЁРР‘РљРђ\n");
         } else {
-            printf("НОРМА\n");
+            printf("РќРћР РњРђ\n");
         }
     }
 }
@@ -361,12 +369,12 @@ void print_component_report(const char name[], float x[], float q[], int status[
 void print_incidents(Incident incidents[], int inc_count) {
     int i;
 
-    printf("Журнал инцидентов (правило: WEB в ТРЕВОГА и хотя бы один другой в ТРЕВОГА):\n");
+    printf("Р–СѓСЂРЅР°Р» РёРЅС†РёРґРµРЅС‚РѕРІ (РїСЂР°РІРёР»Рѕ: WEB РІ РўР Р•Р’РћР“Рђ Рё С…РѕС‚СЏ Р±С‹ РѕРґРёРЅ РґСЂСѓРіРѕР№ РІ РўР Р•Р’РћР“Рђ):\n");
     if (inc_count == 0) {
-        printf("Инцидентов не обнаружено.\n");
+        printf("РРЅС†РёРґРµРЅС‚РѕРІ РЅРµ РѕР±РЅР°СЂСѓР¶РµРЅРѕ.\n");
     } else {
         for (i = 0; i < inc_count; i++) {
-            printf("  Отсчет %d: инцидент (тип %d, проблемных узлов: %d)\n",
+            printf("  РћС‚СЃС‡РµС‚ %d: РёРЅС†РёРґРµРЅС‚ (С‚РёРї %d, РїСЂРѕР±Р»РµРјРЅС‹С… СѓР·Р»РѕРІ: %d)\n",
                 incidents[i].time, incidents[i].type, incidents[i].count);
         }
     }
