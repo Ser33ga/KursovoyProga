@@ -36,11 +36,10 @@ typedef struct {
     int count;
 } Incident;
 
-int validate_pair(float x_curr, float x_prev);
-float calc_q(float x_curr, float x_prev);
+float calc_derived_q(float x_curr, float x_prev, int *calc_status);
+int calc_component_series(float x[], float q[], int status[], int n, int k);
 int check_state(float q, float limit, int calc_status);
-int check_incident(int state_web, int state_dbs, int state_iop);
-int analyze_component(float x[], float q[], int status[], int state[], int n, int k, float limit);
+int control_component(float q[], int status[], int state[], int n, float limit);
 int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, Incident incidents[]);
 int load_test_data(float web[], float dbs[], float iop[]);
 int input_series(float web[], float dbs[], float iop[], int max_points);
@@ -54,14 +53,11 @@ int main(void) {
     int st_web[MAX_POINTS], st_dbs[MAX_POINTS], st_iop[MAX_POINTS];
     int state_web[MAX_POINTS], state_dbs[MAX_POINTS], state_iop[MAX_POINTS];
     Incident incidents[MAX_POINTS];
-    int n, k, has_data, is_calculated, inc_count, err_count;
+    int n, k, has_data, is_calculated, inc_count, err_count, alarm_count;
     int choice, new_n, new_k, ch;
     float limit, new_l;
 
-    if (setlocale(LC_ALL, "") == NULL) {
-        setlocale(LC_CTYPE, "Russian_Russia.1251");
-    }
-    setlocale(LC_NUMERIC, "C");
+    setlocale(LC_CTYPE, "RUS");
 
     n = 0;
     k = DEFAULT_K;
@@ -70,13 +66,14 @@ int main(void) {
     is_calculated = 0;
     inc_count = 0;
     err_count = 0;
+    alarm_count = 0;
     choice = INVALID_CHOICE;
     new_n = 0;
     new_k = DEFAULT_K;
     new_l = DEFAULT_L;
     ch = 0;
 
-    printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ2).\n");
+    printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ1).\n");
     printf("Выполняет расчет показателя Q для WEB, DBS, IOP и выявление инцидентов.\n\n");
 
     do {
@@ -145,9 +142,15 @@ int main(void) {
                 break;
             }
             err_count = 0;
-            err_count += analyze_component(web, q_web, st_web, state_web, n, k, limit);
-            err_count += analyze_component(dbs, q_dbs, st_dbs, state_dbs, n, k, limit);
-            err_count += analyze_component(iop, q_iop, st_iop, state_iop, n, k, limit);
+            err_count += calc_component_series(web, q_web, st_web, n, k);
+            err_count += calc_component_series(dbs, q_dbs, st_dbs, n, k);
+            err_count += calc_component_series(iop, q_iop, st_iop, n, k);
+
+            alarm_count = 0;
+            alarm_count += control_component(q_web, st_web, state_web, n, limit);
+            alarm_count += control_component(q_dbs, st_dbs, state_dbs, n, limit);
+            alarm_count += control_component(q_iop, st_iop, state_iop, n, limit);
+
             inc_count = collect_incidents(state_web, state_dbs, state_iop, n, incidents);
             is_calculated = 1;
 
@@ -155,7 +158,7 @@ int main(void) {
             print_component_report("WEB", web, q_web, st_web, state_web, n);
             print_component_report("DBS", dbs, q_dbs, st_dbs, state_dbs, n);
             print_component_report("IOP", iop, q_iop, st_iop, state_iop, n);
-            printf("\nОшибок вычисления формулы: %d\n", err_count);
+            printf("\nОшибок вычисления формулы: %d, тревог по компонентам: %d\n", err_count, alarm_count);
             print_incidents(incidents, inc_count);
             printf("\n");
             break;
@@ -187,30 +190,52 @@ int main(void) {
     return 0;
 }
 
-int validate_pair(float x_curr, float x_prev) {
-    float denom;
+float calc_derived_q(float x_curr, float x_prev, int *calc_status) {
+    float denom, q;
+
+    if (calc_status == NULL) {
+        return 0.0f;
+    }
 
     if (!isfinite(x_curr) || !isfinite(x_prev)) {
-        return STATUS_INVALID;
-    }
-
-    denom = (fabsf(x_curr) + fabsf(x_prev)) / HALF_DIVISOR;
-    if (denom < EPS) {
-        return STATUS_DIV_ZERO;
-    }
-
-    return STATUS_OK;
-}
-
-float calc_q(float x_curr, float x_prev) {
-    float denom;
-
-    if (validate_pair(x_curr, x_prev) != STATUS_OK) {
+        *calc_status = STATUS_INVALID;
         return 0.0f;
     }
 
     denom = (fabsf(x_curr) + fabsf(x_prev)) / HALF_DIVISOR;
-    return PERCENT_SCALE * (x_curr - x_prev) / denom;
+    if (denom < EPS) {
+        *calc_status = STATUS_DIV_ZERO;
+        return 0.0f;
+    }
+
+    q = PERCENT_SCALE * (x_curr - x_prev) / denom;
+    if (!isfinite(q)) {
+        *calc_status = STATUS_INVALID;
+        return 0.0f;
+    }
+
+    *calc_status = STATUS_OK;
+    return q;
+}
+
+int calc_component_series(float x[], float q[], int status[], int n, int k) {
+    int i, err_count;
+
+    err_count = 0;
+
+    for (i = 0; i < n; i++) {
+        if (i < k) {
+            status[i] = STATUS_NO_HISTORY;
+            q[i] = 0.0f;
+        } else {
+            q[i] = calc_derived_q(x[i], x[i - k], &status[i]);
+            if (status[i] == STATUS_DIV_ZERO || status[i] == STATUS_INVALID) {
+                err_count++;
+            }
+        }
+    }
+
+    return err_count;
 }
 
 int check_state(float q, float limit, int calc_status) {
@@ -226,43 +251,19 @@ int check_state(float q, float limit, int calc_status) {
     return STATE_NORMAL;
 }
 
-int check_incident(int state_web, int state_dbs, int state_iop) {
-    if (state_web == STATE_ALARM && (state_dbs == STATE_ALARM || state_iop == STATE_ALARM)) {
-        return 1;
-    }
-    return 0;
-}
+int control_component(float q[], int status[], int state[], int n, float limit) {
+    int i, alarm_count;
 
-int analyze_component(float x[], float q[], int status[], int state[], int n, int k, float limit) {
-    int i, err_count;
-
-    err_count = 0;
+    alarm_count = 0;
 
     for (i = 0; i < n; i++) {
-        if (i < k) {
-            status[i] = STATUS_NO_HISTORY;
-            q[i] = 0.0f;
-            state[i] = STATE_NORMAL;
-        } else {
-            status[i] = validate_pair(x[i], x[i - k]);
-            if (status[i] == STATUS_OK) {
-                q[i] = calc_q(x[i], x[i - k]);
-                if (!isfinite(q[i])) {
-                    status[i] = STATUS_INVALID;
-                    q[i] = 0.0f;
-                }
-            } else {
-                q[i] = 0.0f;
-            }
-
-            state[i] = check_state(q[i], limit, status[i]);
-            if (status[i] == STATUS_DIV_ZERO || status[i] == STATUS_INVALID) {
-                err_count++;
-            }
+        state[i] = check_state(q[i], limit, status[i]);
+        if (state[i] == STATE_ALARM) {
+            alarm_count++;
         }
     }
 
-    return err_count;
+    return alarm_count;
 }
 
 int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, Incident incidents[]) {
@@ -271,7 +272,8 @@ int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, 
     inc_count = 0;
 
     for (i = 0; i < n; i++) {
-        if (check_incident(state_web[i], state_dbs[i], state_iop[i])) {
+        if (state_web[i] == STATE_ALARM &&
+            (state_dbs[i] == STATE_ALARM || state_iop[i] == STATE_ALARM)) {
             incidents[inc_count].time = i + 1;
             incidents[inc_count].type = INCIDENT_TYPE_COMBO;
             incidents[inc_count].count =
