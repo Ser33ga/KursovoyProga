@@ -1,9 +1,12 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
+#include <string.h>
 #include <locale.h>
 #include <math.h>
 
 #define MAX_POINTS 100
+#define MAX_FILENAME 128
+#define TOKEN_LEN 32
 #define TEST_POINTS 5
 #define DEFAULT_K 3
 #define DEFAULT_L 2.0f
@@ -22,11 +25,20 @@
 #define STATE_ALARM 1
 #define STATE_ERROR -1
 
+#define COMP_WEB 0
+#define COMP_DBS 1
+#define COMP_IOP 2
+
+#define FILE_ERR_OPEN -1
+#define FILE_ERR_EMPTY -2
+#define FILE_ERR_NO_DATA -3
+
 #define MENU_LOAD_TEST 1
 #define MENU_MANUAL_INPUT 2
-#define MENU_SETTINGS 3
-#define MENU_ANALYZE 4
-#define MENU_INCIDENTS 5
+#define MENU_LOAD_FILE 3
+#define MENU_SETTINGS 4
+#define MENU_ANALYZE 5
+#define MENU_INCIDENTS 6
 #define MENU_EXIT 0
 #define INVALID_CHOICE -1
 
@@ -36,6 +48,14 @@ typedef struct {
     int count;
 } Incident;
 
+typedef struct {
+    int loaded_records;
+    int bad_records;
+    int unknown_comp;
+    int overflow_count;
+    int incomplete_steps;
+} FileLoadInfo;
+
 float calc_derived_q(float x_curr, float x_prev, int *calc_status);
 int calc_component_series(float x[], float q[], int status[], int n, int k);
 int check_state(float q, float limit, int calc_status);
@@ -43,6 +63,7 @@ int control_component(float q[], int status[], int state[], int n, float limit);
 int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, Incident incidents[]);
 int load_test_data(float web[], float dbs[], float iop[]);
 int input_series(float web[], float dbs[], float iop[], int max_points);
+int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info);
 void print_telemetry(float web[], float dbs[], float iop[], int n);
 void print_component_report(const char name[], float x[], float q[], int status[], int state[], int n);
 void print_incidents(Incident incidents[], int inc_count);
@@ -53,8 +74,10 @@ int main(void) {
     int st_web[MAX_POINTS], st_dbs[MAX_POINTS], st_iop[MAX_POINTS];
     int state_web[MAX_POINTS], state_dbs[MAX_POINTS], state_iop[MAX_POINTS];
     Incident incidents[MAX_POINTS];
+    FileLoadInfo file_info;
+    char filename[MAX_FILENAME];
     int n, k, has_data, is_calculated, inc_count, err_count, alarm_count;
-    int choice, new_n, new_k, ch;
+    int choice, new_n, new_k, file_res, ch;
     float limit, new_l;
 
     setlocale(LC_CTYPE, "RUS");
@@ -70,20 +93,23 @@ int main(void) {
     choice = INVALID_CHOICE;
     new_n = 0;
     new_k = DEFAULT_K;
+    file_res = 0;
     new_l = DEFAULT_L;
     ch = 0;
+    filename[0] = '\0';
 
-    printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ1).\n");
-    printf("Выполняет расчет показателя Q для WEB, DBS, IOP и выявление инцидентов.\n\n");
+    printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ3).\n");
+    printf("Выполняет чтение телеметрии из файла, расчет показателя Q для WEB, DBS, IOP и выявление инцидентов.\n\n");
 
     do {
         printf("Текущий режим: отсчетов n = %d, шаг k = %d, порог L = %.2f%%\n", n, k, limit);
         printf("Меню режима работы:\n");
         printf("1 - Загрузить тестовый набор варианта 3 (5 отсчетов)\n");
         printf("2 - Ввести временной ряд вручную\n");
-        printf("3 - Настроить параметры анализа (шаг k и порог L)\n");
-        printf("4 - Выполнить расчет и вывести результаты анализа\n");
-        printf("5 - Показать журнал инцидентов\n");
+        printf("3 - Загрузить телеметрию из файла\n");
+        printf("4 - Настроить параметры анализа (шаг k и порог L)\n");
+        printf("5 - Выполнить расчет и вывести результаты анализа\n");
+        printf("6 - Показать журнал инцидентов\n");
         printf("0 - Выход\n");
         printf("Ваш выбор: ");
 
@@ -108,6 +134,52 @@ int main(void) {
                 has_data = 1;
                 is_calculated = 0;
                 printf("\nВведено отсчетов: %d.\n", n);
+                print_telemetry(web, dbs, iop, n);
+            }
+            break;
+
+        case MENU_LOAD_FILE:
+            printf("\nВведите имя файла телеметрии (например, telemetry.txt): ");
+            if (scanf("%127s", filename) != 1) {
+                while ((ch = getchar()) != '\n' && ch != EOF);
+                printf("Ошибка ввода имени файла.\n\n");
+                break;
+            }
+            while ((ch = getchar()) != '\n' && ch != EOF);
+
+            file_res = load_from_file(filename, web, dbs, iop, MAX_POINTS, &file_info);
+            if (file_res == FILE_ERR_OPEN) {
+                printf("Ошибка: не удалось открыть файл \"%s\".\n\n", filename);
+            } else if (file_res == FILE_ERR_EMPTY) {
+                printf("Ошибка: файл \"%s\" пуст.\n\n", filename);
+            } else if (file_res == FILE_ERR_NO_DATA) {
+                printf("Ошибка: в файле \"%s\" нет корректных записей.\n", filename);
+                printf("Некорректных записей: %d, неизвестных кодов: %d, переполнений массива: %d\n\n",
+                    file_info.bad_records, file_info.unknown_comp, file_info.overflow_count);
+            } else {
+                n = file_res;
+                has_data = 1;
+                is_calculated = 0;
+                printf("\nЗагружено из файла \"%s\": отсчетов %d (записей: %d).\n",
+                    filename, n, file_info.loaded_records);
+                if (file_info.bad_records > 0 || file_info.unknown_comp > 0 ||
+                    file_info.overflow_count > 0 || file_info.incomplete_steps > 0) {
+                    printf("Предупреждения при чтении файла:\n");
+                    if (file_info.bad_records > 0) {
+                        printf("  Некорректных записей пропущено: %d\n", file_info.bad_records);
+                    }
+                    if (file_info.unknown_comp > 0) {
+                        printf("  Записей с неизвестным кодом компонента: %d\n", file_info.unknown_comp);
+                    }
+                    if (file_info.overflow_count > 0) {
+                        printf("  Пропущено из-за переполнения массива (t > %d): %d\n",
+                            MAX_POINTS, file_info.overflow_count);
+                    }
+                    if (file_info.incomplete_steps > 0) {
+                        printf("  Неполных отсчетов (нет части компонентов, подставлено 0.00): %d\n",
+                            file_info.incomplete_steps);
+                    }
+                }
                 print_telemetry(web, dbs, iop, n);
             }
             break;
@@ -138,7 +210,7 @@ int main(void) {
 
         case MENU_ANALYZE:
             if (!has_data) {
-                printf("\nДанные телеметрии не загружены. Выберите пункт 1 или 2.\n\n");
+                printf("\nДанные телеметрии не загружены. Выберите пункт 1, 2 или 3.\n\n");
                 break;
             }
             err_count = 0;
@@ -165,11 +237,11 @@ int main(void) {
 
         case MENU_INCIDENTS:
             if (!has_data) {
-                printf("\nДанные телеметрии не загружены. Выберите пункт 1 или 2.\n\n");
+                printf("\nДанные телеметрии не загружены. Выберите пункт 1, 2 или 3.\n\n");
                 break;
             }
             if (!is_calculated) {
-                printf("\nСначала выполните расчет анализа (пункт 4).\n\n");
+                printf("\nСначала выполните расчет анализа (пункт 5).\n\n");
                 break;
             }
             printf("\n");
@@ -328,6 +400,116 @@ int input_series(float web[], float dbs[], float iop[], int max_points) {
     }
 
     return count;
+}
+
+int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info) {
+    FILE *in;
+    float tmp_web[MAX_POINTS], tmp_dbs[MAX_POINTS], tmp_iop[MAX_POINTS];
+    int has_web[MAX_POINTS], has_dbs[MAX_POINTS], has_iop[MAX_POINTS];
+    char tok_comp[TOKEN_LEN], tok_time[TOKEN_LEN], tok_val[TOKEN_LEN];
+    int i, t, max_t, any_tokens, comp_id;
+    float val;
+
+    if (info == NULL || filename == NULL || web == NULL || dbs == NULL || iop == NULL || max_points < 1) {
+        return FILE_ERR_OPEN;
+    }
+    if (max_points > MAX_POINTS) {
+        max_points = MAX_POINTS;
+    }
+
+    info->loaded_records = 0;
+    info->bad_records = 0;
+    info->unknown_comp = 0;
+    info->overflow_count = 0;
+    info->incomplete_steps = 0;
+
+    in = fopen(filename, "r");
+    if (in == NULL) {
+        return FILE_ERR_OPEN;
+    }
+
+    for (i = 0; i < max_points; i++) {
+        tmp_web[i] = 0.0f;
+        tmp_dbs[i] = 0.0f;
+        tmp_iop[i] = 0.0f;
+        has_web[i] = 0;
+        has_dbs[i] = 0;
+        has_iop[i] = 0;
+    }
+
+    t = 0;
+    val = 0.0f;
+    comp_id = COMP_WEB;
+    max_t = 0;
+    any_tokens = 0;
+
+    while (fscanf(in, "%31s", tok_comp) == 1) {
+        any_tokens = 1;
+
+        if (fscanf(in, "%31s", tok_time) != 1 || fscanf(in, "%31s", tok_val) != 1) {
+            info->bad_records++;
+            break;
+        }
+
+        if (sscanf(tok_time, "%d", &t) != 1 ||
+            sscanf(tok_val, "%f", &val) != 1 ||
+            !isfinite(val) || t < 1) {
+            info->bad_records++;
+            continue;
+        }
+
+        if (strcmp(tok_comp, "WEB") == 0) {
+            comp_id = COMP_WEB;
+        } else if (strcmp(tok_comp, "DBS") == 0) {
+            comp_id = COMP_DBS;
+        } else if (strcmp(tok_comp, "IOP") == 0) {
+            comp_id = COMP_IOP;
+        } else {
+            info->unknown_comp++;
+            continue;
+        }
+
+        if (t > max_points) {
+            info->overflow_count++;
+            continue;
+        }
+
+        if (comp_id == COMP_WEB) {
+            tmp_web[t - 1] = val;
+            has_web[t - 1] = 1;
+        } else if (comp_id == COMP_DBS) {
+            tmp_dbs[t - 1] = val;
+            has_dbs[t - 1] = 1;
+        } else {
+            tmp_iop[t - 1] = val;
+            has_iop[t - 1] = 1;
+        }
+
+        if (t > max_t) {
+            max_t = t;
+        }
+        info->loaded_records++;
+    }
+
+    fclose(in);
+
+    if (!any_tokens) {
+        return FILE_ERR_EMPTY;
+    }
+    if (max_t == 0) {
+        return FILE_ERR_NO_DATA;
+    }
+
+    for (i = 0; i < max_t; i++) {
+        web[i] = tmp_web[i];
+        dbs[i] = tmp_dbs[i];
+        iop[i] = tmp_iop[i];
+        if (!has_web[i] || !has_dbs[i] || !has_iop[i]) {
+            info->incomplete_steps++;
+        }
+    }
+
+    return max_t;
 }
 
 void print_telemetry(float web[], float dbs[], float iop[], int n) {
