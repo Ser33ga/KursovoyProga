@@ -13,6 +13,8 @@
 #define EPS 1e-6f
 #define PERCENT_SCALE 100.0f
 #define HALF_DIVISOR 2.0f
+#define INTERVAL_PARTS 2
+#define MIN_PART_POINTS 2
 #define INCIDENT_TYPE_COMBO 1
 #define INPUT_TRIPLE 3
 
@@ -33,12 +35,18 @@
 #define FILE_ERR_EMPTY -2
 #define FILE_ERR_NO_DATA -3
 
+#define CMP_INVALID -2
+#define CMP_LESS -1
+#define CMP_EQUAL 0
+#define CMP_GREATER 1
+
 #define MENU_LOAD_TEST 1
 #define MENU_MANUAL_INPUT 2
 #define MENU_LOAD_FILE 3
 #define MENU_SETTINGS 4
 #define MENU_ANALYZE 5
 #define MENU_INCIDENTS 6
+#define MENU_STATS 7
 #define MENU_EXIT 0
 #define INVALID_CHOICE -1
 
@@ -61,12 +69,28 @@ int calc_component_series(float x[], float q[], int status[], int n, int k);
 int check_state(float q, float limit, int calc_status);
 int control_component(float q[], int status[], int state[], int n, float limit);
 int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, Incident incidents[]);
+float calc_mean(const float a[], int n);
+float calc_min(const float a[], int n);
+float calc_max(const float a[], int n);
+float calc_range(const float a[], int n);
+float calc_coefficient_of_variation(const float a[], int n);
+int compare_interval_parts(const float a[], int n, float *mean_first, float *mean_second);
+int compare_components(const float a[], const float b[], int n, float *mean_a, float *mean_b);
+int collect_valid_q(const float q[], const int status[], int n, float valid_q[]);
 int load_test_data(float web[], float dbs[], float iop[]);
 int input_series(float web[], float dbs[], float iop[], int max_points);
 int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info);
 void print_telemetry(float web[], float dbs[], float iop[], int n);
 void print_component_report(const char name[], float x[], float q[], int status[], int state[], int n);
 void print_incidents(Incident incidents[], int inc_count);
+void print_series_stats_row(const char name[], const float a[], int n);
+void print_q_stats_row(const char name[], const float q[], const int status[], int n);
+void print_part_comparison(const char name[], const float a[], int n);
+void print_comp_comparison(const char name_a[], const float a[], const char name_b[], const float b[], int n);
+void print_statistics_report(const float web[], const float dbs[], const float iop[],
+    const float q_web[], const float q_dbs[], const float q_iop[],
+    const int st_web[], const int st_dbs[], const int st_iop[],
+    int n, int k, int incomplete_steps);
 
 int main(void) {
     float web[MAX_POINTS], dbs[MAX_POINTS], iop[MAX_POINTS];
@@ -77,7 +101,7 @@ int main(void) {
     FileLoadInfo file_info;
     char filename[MAX_FILENAME];
     int n, k, has_data, is_calculated, inc_count, err_count, alarm_count;
-    int choice, new_n, new_k, file_res, ch;
+    int choice, new_n, new_k, file_res, ch, incomplete_steps;
     float limit, new_l;
 
     setlocale(LC_CTYPE, "RUS");
@@ -90,6 +114,7 @@ int main(void) {
     inc_count = 0;
     err_count = 0;
     alarm_count = 0;
+    incomplete_steps = 0;
     choice = INVALID_CHOICE;
     new_n = 0;
     new_k = DEFAULT_K;
@@ -99,7 +124,7 @@ int main(void) {
     filename[0] = '\0';
 
     printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ3).\n");
-    printf("Выполняет чтение телеметрии из файла, расчет показателя Q для WEB, DBS, IOP и выявление инцидентов.\n\n");
+    printf("Выполняет чтение телеметрии из файла, расчет показателя Q, выявление инцидентов и статистический анализ.\n\n");
 
     do {
         printf("Текущий режим: отсчетов n = %d, шаг k = %d, порог L = %.2f%%\n", n, k, limit);
@@ -110,6 +135,7 @@ int main(void) {
         printf("4 - Настроить параметры анализа (шаг k и порог L)\n");
         printf("5 - Выполнить расчет и вывести результаты анализа\n");
         printf("6 - Показать журнал инцидентов\n");
+        printf("7 - Выполнить статистический анализ\n");
         printf("0 - Выход\n");
         printf("Ваш выбор: ");
 
@@ -123,6 +149,7 @@ int main(void) {
             n = load_test_data(web, dbs, iop);
             has_data = 1;
             is_calculated = 0;
+            incomplete_steps = 0;
             printf("\nЗагружен тестовый набор варианта 3 (%d отсчетов).\n", n);
             print_telemetry(web, dbs, iop, n);
             break;
@@ -133,6 +160,7 @@ int main(void) {
                 n = new_n;
                 has_data = 1;
                 is_calculated = 0;
+                incomplete_steps = 0;
                 printf("\nВведено отсчетов: %d.\n", n);
                 print_telemetry(web, dbs, iop, n);
             }
@@ -160,6 +188,7 @@ int main(void) {
                 n = file_res;
                 has_data = 1;
                 is_calculated = 0;
+                incomplete_steps = file_info.incomplete_steps;
                 printf("\nЗагружено из файла \"%s\": отсчетов %d (записей: %d).\n",
                     filename, n, file_info.loaded_records);
                 if (file_info.bad_records > 0 || file_info.unknown_comp > 0 ||
@@ -249,6 +278,29 @@ int main(void) {
             printf("\n");
             break;
 
+        case MENU_STATS:
+            if (!has_data) {
+                printf("\nДанные телеметрии не загружены. Выберите пункт 1, 2 или 3.\n\n");
+                break;
+            }
+            if (!is_calculated) {
+                err_count = 0;
+                err_count += calc_component_series(web, q_web, st_web, n, k);
+                err_count += calc_component_series(dbs, q_dbs, st_dbs, n, k);
+                err_count += calc_component_series(iop, q_iop, st_iop, n, k);
+
+                alarm_count = 0;
+                alarm_count += control_component(q_web, st_web, state_web, n, limit);
+                alarm_count += control_component(q_dbs, st_dbs, state_dbs, n, limit);
+                alarm_count += control_component(q_iop, st_iop, state_iop, n, limit);
+
+                inc_count = collect_incidents(state_web, state_dbs, state_iop, n, incidents);
+                is_calculated = 1;
+            }
+            print_statistics_report(web, dbs, iop, q_web, q_dbs, q_iop,
+                st_web, st_dbs, st_iop, n, k, incomplete_steps);
+            break;
+
         case MENU_EXIT:
             printf("Завершение работы программы.\n");
             break;
@@ -262,6 +314,7 @@ int main(void) {
     return 0;
 }
 
+/* Расчет симметрированного относительного изменения Q для пары отсчетов */
 float calc_derived_q(float x_curr, float x_prev, int *calc_status) {
     float denom, q;
 
@@ -290,6 +343,7 @@ float calc_derived_q(float x_curr, float x_prev, int *calc_status) {
     return q;
 }
 
+/* Расчет ряда производных показателей Q для одного компонента */
 int calc_component_series(float x[], float q[], int status[], int n, int k) {
     int i, err_count;
 
@@ -310,6 +364,7 @@ int calc_component_series(float x[], float q[], int status[], int n, int k) {
     return err_count;
 }
 
+/* Определение состояния компонента по значению Q и статусу расчета */
 int check_state(float q, float limit, int calc_status) {
     if (calc_status == STATUS_NO_HISTORY) {
         return STATE_NORMAL;
@@ -323,6 +378,7 @@ int check_state(float q, float limit, int calc_status) {
     return STATE_NORMAL;
 }
 
+/* Контроль состояний всех отсчетов одного компонента */
 int control_component(float q[], int status[], int state[], int n, float limit) {
     int i, alarm_count;
 
@@ -338,6 +394,7 @@ int control_component(float q[], int status[], int state[], int n, float limit) 
     return alarm_count;
 }
 
+/* Выявление инцидентов по логическому правилу варианта 3 */
 int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, Incident incidents[]) {
     int i, inc_count;
 
@@ -359,6 +416,174 @@ int collect_incidents(int state_web[], int state_dbs[], int state_iop[], int n, 
     return inc_count;
 }
 
+/* Среднее арифметическое элементов массива */
+float calc_mean(const float a[], int n) {
+    int i;
+    float sum;
+
+    if (a == NULL || n <= 0) {
+        return 0.0f;
+    }
+
+    sum = 0.0f;
+    for (i = 0; i < n; i++) {
+        sum += a[i];
+    }
+
+    return sum / (float)n;
+}
+
+/* Минимальное значение в массиве */
+float calc_min(const float a[], int n) {
+    int i;
+    float min_val;
+
+    if (a == NULL || n <= 0) {
+        return 0.0f;
+    }
+
+    min_val = a[0];
+    for (i = 1; i < n; i++) {
+        if (a[i] < min_val) {
+            min_val = a[i];
+        }
+    }
+
+    return min_val;
+}
+
+/* Максимальное значение в массиве */
+float calc_max(const float a[], int n) {
+    int i;
+    float max_val;
+
+    if (a == NULL || n <= 0) {
+        return 0.0f;
+    }
+
+    max_val = a[0];
+    for (i = 1; i < n; i++) {
+        if (a[i] > max_val) {
+            max_val = a[i];
+        }
+    }
+
+    return max_val;
+}
+
+/* Размах выборки (max - min) */
+float calc_range(const float a[], int n) {
+    if (a == NULL || n <= 0) {
+        return 0.0f;
+    }
+
+    return calc_max(a, n) - calc_min(a, n);
+}
+
+/* Коэффициент вариации в процентах (0 при mean == 0 или пустом массиве) */
+float calc_coefficient_of_variation(const float a[], int n) {
+    int i;
+    float mean, diff, sq_sum, std_dev;
+
+    if (a == NULL || n <= 0) {
+        return 0.0f;
+    }
+
+    mean = calc_mean(a, n);
+    if (fabsf(mean) < EPS) {
+        return 0.0f;
+    }
+
+    sq_sum = 0.0f;
+    for (i = 0; i < n; i++) {
+        diff = a[i] - mean;
+        sq_sum += diff * diff;
+    }
+
+    std_dev = sqrtf(sq_sum / (float)n);
+    return PERCENT_SCALE * std_dev / fabsf(mean);
+}
+
+/* Сравнение средних первой [0..n/2-1] и второй [n/2..n-1] частей интервала */
+int compare_interval_parts(const float a[], int n, float *mean_first, float *mean_second) {
+    int half;
+    float m1, m2;
+
+    if (mean_first != NULL) {
+        *mean_first = 0.0f;
+    }
+    if (mean_second != NULL) {
+        *mean_second = 0.0f;
+    }
+    if (a == NULL || n < MIN_PART_POINTS || mean_first == NULL || mean_second == NULL) {
+        return CMP_INVALID;
+    }
+
+    half = n / INTERVAL_PARTS;
+    m1 = calc_mean(a, half);
+    m2 = calc_mean(a + half, n - half);
+
+    *mean_first = m1;
+    *mean_second = m2;
+
+    if (m2 - m1 > EPS) {
+        return CMP_GREATER;
+    }
+    if (m1 - m2 > EPS) {
+        return CMP_LESS;
+    }
+    return CMP_EQUAL;
+}
+
+/* Сравнение двух компонентов по среднему значению ряда */
+int compare_components(const float a[], const float b[], int n, float *mean_a, float *mean_b) {
+    float ma, mb;
+
+    if (mean_a != NULL) {
+        *mean_a = 0.0f;
+    }
+    if (mean_b != NULL) {
+        *mean_b = 0.0f;
+    }
+    if (a == NULL || b == NULL || n <= 0 || mean_a == NULL || mean_b == NULL) {
+        return CMP_INVALID;
+    }
+
+    ma = calc_mean(a, n);
+    mb = calc_mean(b, n);
+
+    *mean_a = ma;
+    *mean_b = mb;
+
+    if (ma - mb > EPS) {
+        return CMP_GREATER;
+    }
+    if (mb - ma > EPS) {
+        return CMP_LESS;
+    }
+    return CMP_EQUAL;
+}
+
+/* Отбор корректно вычисленных значений Q со статусом STATUS_OK */
+int collect_valid_q(const float q[], const int status[], int n, float valid_q[]) {
+    int i, count;
+
+    if (q == NULL || status == NULL || valid_q == NULL || n <= 0) {
+        return 0;
+    }
+
+    count = 0;
+    for (i = 0; i < n; i++) {
+        if (status[i] == STATUS_OK) {
+            valid_q[count] = q[i];
+            count++;
+        }
+    }
+
+    return count;
+}
+
+/* Загрузка встроенного тестового набора варианта 3 */
 int load_test_data(float web[], float dbs[], float iop[]) {
     float test_web[TEST_POINTS] = { 45.5f, 46.0f, 46.5f, 47.0f, 52.9f };
     float test_dbs[TEST_POINTS] = { 55.6f, 53.6f, 57.0f, 55.0f, 53.0f };
@@ -374,6 +599,7 @@ int load_test_data(float web[], float dbs[], float iop[]) {
     return TEST_POINTS;
 }
 
+/* Ручной ввод временных рядов с клавиатуры */
 int input_series(float web[], float dbs[], float iop[], int max_points) {
     int count, i, ch;
     float w, d, p;
@@ -388,9 +614,10 @@ int input_series(float web[], float dbs[], float iop[], int max_points) {
     i = 0;
     while (i < count) {
         printf("Отсчет %d (WEB DBS IOP): ", i + 1);
-        if (scanf("%f %f %f", &w, &d, &p) != INPUT_TRIPLE) {
+        if (scanf("%f %f %f", &w, &d, &p) != INPUT_TRIPLE ||
+            !isfinite(w) || !isfinite(d) || !isfinite(p)) {
             while ((ch = getchar()) != '\n' && ch != EOF);
-            printf("Ошибка ввода. Введите три числа для отсчета %d.\n", i + 1);
+            printf("Ошибка ввода. Введите три конечных числа для отсчета %d.\n", i + 1);
         } else {
             web[i] = w;
             dbs[i] = d;
@@ -402,6 +629,7 @@ int input_series(float web[], float dbs[], float iop[], int max_points) {
     return count;
 }
 
+/* Чтение телеметрии формата В из файла с проверкой ошибок */
 int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info) {
     FILE *in;
     float tmp_web[MAX_POINTS], tmp_dbs[MAX_POINTS], tmp_iop[MAX_POINTS];
@@ -512,6 +740,7 @@ int load_from_file(const char filename[], float web[], float dbs[], float iop[],
     return max_t;
 }
 
+/* Вывод таблицы исходных временных рядов */
 void print_telemetry(float web[], float dbs[], float iop[], int n) {
     int i;
 
@@ -523,6 +752,7 @@ void print_telemetry(float web[], float dbs[], float iop[], int n) {
     printf("\n");
 }
 
+/* Вывод таблицы результатов анализа для одного компонента */
 void print_component_report(const char name[], float x[], float q[], int status[], int state[], int n) {
     int i;
 
@@ -550,6 +780,7 @@ void print_component_report(const char name[], float x[], float q[], int status[
     }
 }
 
+/* Вывод журнала выявленных инцидентов */
 void print_incidents(Incident incidents[], int inc_count) {
     int i;
 
@@ -562,4 +793,123 @@ void print_incidents(Incident incidents[], int inc_count) {
                 incidents[i].time, incidents[i].type, incidents[i].count);
         }
     }
+}
+
+/* Вывод строки статистик для исходного временного ряда компонента */
+void print_series_stats_row(const char name[], const float a[], int n) {
+    float mean, min_val, max_val, range, cv;
+
+    mean = calc_mean(a, n);
+    min_val = calc_min(a, n);
+    max_val = calc_max(a, n);
+    range = calc_range(a, n);
+    cv = calc_coefficient_of_variation(a, n);
+
+    printf("%-10s %-10.2f %-10.2f %-10.2f %-10.2f %-14.2f\n",
+        name, mean, min_val, max_val, range, cv);
+}
+
+/* Вывод строки статистик по корректным значениям Q компонента */
+void print_q_stats_row(const char name[], const float q[], const int status[], int n) {
+    float valid_q[MAX_POINTS];
+    int m;
+    float mean, min_val, max_val, range, cv;
+
+    m = collect_valid_q(q, status, n, valid_q);
+    if (m == 0) {
+        printf("%-10s %-7d --- (нет корректных значений Q)\n", name, m);
+        return;
+    }
+
+    mean = calc_mean(valid_q, m);
+    min_val = calc_min(valid_q, m);
+    max_val = calc_max(valid_q, m);
+    range = calc_range(valid_q, m);
+    cv = calc_coefficient_of_variation(valid_q, m);
+
+    printf("%-10s %-7d %-+12.2f %-+10.2f %-+10.2f %-11.2f %-14.2f\n",
+        name, m, mean, min_val, max_val, range, cv);
+}
+
+/* Вывод результата сравнения первой и второй частей интервала */
+void print_part_comparison(const char name[], const float a[], int n) {
+    float m1, m2;
+    int cmp;
+
+    cmp = compare_interval_parts(a, n, &m1, &m2);
+    if (cmp == CMP_GREATER) {
+        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница %+.2f) -> рост\n",
+            name, m1, m2, m2 - m1);
+    } else if (cmp == CMP_LESS) {
+        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница %+.2f) -> снижение\n",
+            name, m1, m2, m2 - m1);
+    } else if (cmp == CMP_EQUAL) {
+        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница 0.00) -> без изменений\n",
+            name, m1, m2);
+    }
+}
+
+/* Вывод результата сравнения двух компонентов по среднему значению */
+void print_comp_comparison(const char name_a[], const float a[], const char name_b[], const float b[], int n) {
+    float ma, mb;
+    int cmp;
+
+    cmp = compare_components(a, b, n, &ma, &mb);
+    if (cmp == CMP_GREATER) {
+        printf("  %s vs %s: %.2f vs %.2f -> %s выше на %.2f\n",
+            name_a, name_b, ma, mb, name_a, ma - mb);
+    } else if (cmp == CMP_LESS) {
+        printf("  %s vs %s: %.2f vs %.2f -> %s выше на %.2f\n",
+            name_a, name_b, ma, mb, name_b, mb - ma);
+    } else if (cmp == CMP_EQUAL) {
+        printf("  %s vs %s: %.2f vs %.2f -> средние значения равны\n",
+            name_a, name_b, ma, mb);
+    }
+}
+
+/* Вывод сводного отчета статистического анализа */
+void print_statistics_report(const float web[], const float dbs[], const float iop[],
+    const float q_web[], const float q_dbs[], const float q_iop[],
+    const int st_web[], const int st_dbs[], const int st_iop[],
+    int n, int k, int incomplete_steps) {
+    int half;
+
+    printf("\nСтатистический анализ (отсчетов n = %d, шаг k = %d):\n", n, k);
+    if (incomplete_steps > 0) {
+        printf("Предупреждение: в данных %d неполных отсчетов (подставлено 0.00), оценки могут быть смещены.\n",
+            incomplete_steps);
+    }
+
+    printf("\n1. Статистики исходных рядов телеметрии (web[], dbs[], iop[]):\n");
+    printf("%-10s %-10s %-10s %-10s %-10s %-14s\n",
+        "Компонент", "Среднее", "Min", "Max", "Размах", "Коэф. вар. (%)");
+    print_series_stats_row("WEB", web, n);
+    print_series_stats_row("DBS", dbs, n);
+    print_series_stats_row("IOP", iop, n);
+
+    printf("\n2. Статистики производного показателя Q (q_web[], q_dbs[], q_iop[], статус OK):\n");
+    printf("%-10s %-7s %-12s %-10s %-10s %-11s %-14s\n",
+        "Компонент", "Кол-во", "Среднее (%)", "Min (%)", "Max (%)", "Размах (%)", "Коэф. вар. (%)");
+    print_q_stats_row("WEB", q_web, st_web, n);
+    print_q_stats_row("DBS", q_dbs, st_dbs, n);
+    print_q_stats_row("IOP", q_iop, st_iop, n);
+
+    printf("\n3. Сравнение частей интервала (исходные ряды):\n");
+    if (n < MIN_PART_POINTS) {
+        printf("  Недостаточно отсчетов (n = %d < %d) для разбиения интервала на две части.\n",
+            n, MIN_PART_POINTS);
+    } else {
+        half = n / INTERVAL_PARTS;
+        printf("  Первая часть: отсчеты 1..%d (%d шт.), вторая часть: отсчеты %d..%d (%d шт.)\n",
+            half, half, half + 1, n, n - half);
+        print_part_comparison("WEB", web, n);
+        print_part_comparison("DBS", dbs, n);
+        print_part_comparison("IOP", iop, n);
+    }
+
+    printf("\n4. Сравнение компонентов между собой (по среднему уровню):\n");
+    print_comp_comparison("WEB", web, "DBS", dbs, n);
+    print_comp_comparison("WEB", web, "IOP", iop, n);
+    print_comp_comparison("DBS", dbs, "IOP", iop, n);
+    printf("\n");
 }
