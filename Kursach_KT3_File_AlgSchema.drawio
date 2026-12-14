@@ -23,23 +23,23 @@
         <mxCell id="init_arr" value="Обнулить tmp[] и has[],&lt;br&gt;max_t = 0,&lt;br&gt;any_tokens = 0" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="380" y="505" width="200" height="90" as="geometry"/>
         </mxCell>
-        <mxCell id="cond_tok" value="Считан код K&lt;br&gt;из файла?" style="rhombus;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
-          <mxGeometry x="355" y="640" width="250" height="110" as="geometry"/>
+        <mxCell id="cond_tok" value="Есть код K&lt;br&gt;(из буфера/файла)?" style="rhombus;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="305" y="640" width="350" height="110" as="geometry"/>
         </mxCell>
-        <mxCell id="read_pair" value="any_tokens = 1,&lt;br&gt;считать поля T и X" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
-          <mxGeometry x="395" y="790" width="170" height="70" as="geometry"/>
+        <mxCell id="read_pair" value="any_tokens = 1,&lt;br&gt;считать T и X&lt;br&gt;в пределах строки" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="395" y="780" width="170" height="90" as="geometry"/>
         </mxCell>
         <mxCell id="cond_pair" value="Считаны оба&lt;br&gt;поля T и X?" style="rhombus;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="355" y="900" width="250" height="110" as="geometry"/>
         </mxCell>
         <mxCell id="inc_bad_eof" value="bad_records++&lt;br&gt;(обрыв записи)" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
-          <mxGeometry x="120" y="920" width="150" height="70" as="geometry"/>
+          <mxGeometry x="805" y="920" width="150" height="70" as="geometry"/>
         </mxCell>
         <mxCell id="cond_valid" value="T — целое &amp;gt;= 1 и&lt;br&gt;X — конечное число?" style="rhombus;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="295" y="1045" width="370" height="110" as="geometry"/>
         </mxCell>
-        <mxCell id="inc_bad" value="bad_records++" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
-          <mxGeometry x="810" y="1075" width="140" height="50" as="geometry"/>
+        <mxCell id="inc_bad" value="bad_records++&lt;br&gt;(код узла вернуть&lt;br&gt;в буфер)" style="rounded=0;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
+          <mxGeometry x="800" y="1055" width="160" height="90" as="geometry"/>
         </mxCell>
         <mxCell id="cond_comp" value="Код K равен&lt;br&gt;WEB, DBS или IOP?" style="rhombus;whiteSpace=wrap;html=1;strokeColor=#000000;strokeWidth=1.5;fillColor=#ffffff;fontFamily=Arial;fontSize=14;fontColor=#000000;" vertex="1" parent="1">
           <mxGeometry x="305" y="1195" width="350" height="110" as="geometry"/>
@@ -131,16 +131,16 @@
         <mxCell id="e_read_pair_cond_pair_9" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=12;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="read_pair" target="cond_pair">
           <mxGeometry relative="1" as="geometry"/>
         </mxCell>
-        <mxCell id="e_cond_pair_inc_bad_eof_10" value="Нет" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=12;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cond_pair" target="inc_bad_eof">
+        <mxCell id="e_cond_pair_inc_bad_eof_10" value="Нет" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=0;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=12;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="cond_pair" target="inc_bad_eof">
           <mxGeometry relative="1" as="geometry">
             <mxPoint as="offset" y="-10"/>
           </mxGeometry>
         </mxCell>
-        <mxCell id="e_inc_bad_eof_close_file_11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=0.5;exitY=1;exitDx=0;exitDy=0;entryX=0.5;entryY=0;entryDx=0;entryDy=0;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=12;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="inc_bad_eof" target="close_file">
+        <mxCell id="e_inc_bad_eof_cond_tok_11" value="" style="edgeStyle=orthogonalEdgeStyle;rounded=0;orthogonalLoop=1;jettySize=auto;html=1;exitX=1;exitY=0.5;exitDx=0;exitDy=0;entryX=1;entryY=0.5;entryDx=0;entryDy=0;strokeColor=#000000;strokeWidth=1.5;endArrow=classic;endFill=1;fontFamily=Arial;fontSize=12;fontColor=#000000;labelBackgroundColor=#ffffff;" edge="1" parent="1" source="inc_bad_eof" target="cond_tok">
           <mxGeometry relative="1" as="geometry">
             <Array as="points">
-              <mxPoint x="195" y="1785"/>
-              <mxPoint x="480" y="1785"/>
+              <mxPoint x="1120" y="955"/>
+              <mxPoint x="1120" y="695"/>
             </Array>
           </mxGeometry>
         </mxCell>
