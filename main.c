@@ -4,6 +4,8 @@
 #include <math.h>
 #include "telemetry.h"
 
+static void clear_input(void);
+
 int main(void) {
     float web[MAX_POINTS], dbs[MAX_POINTS], iop[MAX_POINTS];
     float q_web[MAX_POINTS], q_dbs[MAX_POINTS], q_iop[MAX_POINTS];
@@ -11,33 +13,14 @@ int main(void) {
     int state_web[MAX_POINTS], state_dbs[MAX_POINTS], state_iop[MAX_POINTS];
     Incident incidents[MAX_POINTS];
     FileLoadInfo file_info;
-    char filename[MAX_FILENAME];
-    int n, k, has_data, is_calculated, inc_count, err_count, alarm_count;
-    int choice, new_n, new_k, file_res, ch, incomplete_steps, i;
-    float limit, new_l, w, d, p;
+    char filename[MAX_FILENAME] = "";
+    int n = 0, k = DEFAULT_K, has_data = 0, is_calculated = 0;
+    int inc_count = 0, err_count = 0, alarm_count = 0;
+    int choice = INVALID_CHOICE, new_n = 0, new_k = DEFAULT_K;
+    int file_res = 0, incomplete_steps = 0, i = 0;
+    float limit = DEFAULT_L, new_l = DEFAULT_L, w = 0.0f, d = 0.0f, p = 0.0f;
 
     setlocale(LC_CTYPE, "RUS");
-
-    n = 0;
-    k = DEFAULT_K;
-    limit = DEFAULT_L;
-    has_data = 0;
-    is_calculated = 0;
-    inc_count = 0;
-    err_count = 0;
-    alarm_count = 0;
-    incomplete_steps = 0;
-    choice = INVALID_CHOICE;
-    new_n = 0;
-    new_k = DEFAULT_K;
-    file_res = 0;
-    new_l = DEFAULT_L;
-    ch = 0;
-    i = 0;
-    w = 0.0f;
-    d = 0.0f;
-    p = 0.0f;
-    filename[0] = '\0';
 
     printf("Программа контроля облачной инфраструктуры (Вариант 3, КТ3).\n");
     printf("Выполняет чтение телеметрии из файла, расчет показателя Q, выявление инцидентов и статистический анализ.\n\n");
@@ -56,7 +39,7 @@ int main(void) {
         printf("Ваш выбор: ");
 
         if (scanf("%d", &choice) != 1) {
-            while ((ch = getchar()) != '\n' && ch != EOF);
+            clear_input();
             choice = INVALID_CHOICE;
         }
 
@@ -73,7 +56,7 @@ int main(void) {
         case MENU_MANUAL_INPUT:
             printf("\nВведите количество отсчетов (от 1 до %d): ", MAX_POINTS);
             if (scanf("%d", &new_n) != 1 || new_n < 1 || new_n > MAX_POINTS) {
-                while ((ch = getchar()) != '\n' && ch != EOF);
+                clear_input();
                 printf("Ошибка: количество отсчетов должно быть от 1 до %d.\n\n", MAX_POINTS);
                 break;
             }
@@ -83,7 +66,7 @@ int main(void) {
                 printf("Отсчет %d (WEB DBS IOP): ", i + 1);
                 if (scanf("%f %f %f", &w, &d, &p) != INPUT_TRIPLE ||
                     !isfinite(w) || !isfinite(d) || !isfinite(p)) {
-                    while ((ch = getchar()) != '\n' && ch != EOF);
+                    clear_input();
                     printf("Ошибка ввода. Введите три конечных числа для отсчета %d.\n", i + 1);
                 } else {
                     web[i] = w;
@@ -104,11 +87,11 @@ int main(void) {
         case MENU_LOAD_FILE:
             printf("\nВведите имя файла телеметрии (например, telemetry.txt): ");
             if (scanf("%127s", filename) != 1) {
-                while ((ch = getchar()) != '\n' && ch != EOF);
+                clear_input();
                 printf("Ошибка ввода имени файла.\n\n");
                 break;
             }
-            while ((ch = getchar()) != '\n' && ch != EOF);
+            clear_input();
 
             file_res = load_from_file(filename, web, dbs, iop, MAX_POINTS, &file_info);
             if (file_res == FILE_ERR_OPEN) {
@@ -152,13 +135,13 @@ int main(void) {
             printf("\nТекущие параметры: шаг k = %d, порог L = %.2f%%\n", k, limit);
             printf("Введите новый шаг сравнения k (от 1 до %d): ", MAX_POINTS - 1);
             if (scanf("%d", &new_k) != 1 || new_k < 1 || new_k >= MAX_POINTS) {
-                while ((ch = getchar()) != '\n' && ch != EOF);
+                clear_input();
                 printf("Ошибка: шаг k должен быть целым числом от 1 до %d.\n\n", MAX_POINTS - 1);
                 break;
             }
             printf("Введите новый порог L (%%, больше 0): ");
             if (scanf("%f", &new_l) != 1 || !isfinite(new_l) || new_l <= 0.0f) {
-                while ((ch = getchar()) != '\n' && ch != EOF);
+                clear_input();
                 printf("Ошибка: порог L должен быть положительным числом.\n\n");
                 break;
             }
@@ -177,15 +160,13 @@ int main(void) {
                 printf("\nДанные телеметрии не загружены. Выберите пункт 1, 2 или 3.\n\n");
                 break;
             }
-            err_count = 0;
-            err_count += calc_component_series(web, q_web, st_web, n, k);
-            err_count += calc_component_series(dbs, q_dbs, st_dbs, n, k);
-            err_count += calc_component_series(iop, q_iop, st_iop, n, k);
+            err_count = calc_component_series(web, q_web, st_web, n, k)
+                + calc_component_series(dbs, q_dbs, st_dbs, n, k)
+                + calc_component_series(iop, q_iop, st_iop, n, k);
 
-            alarm_count = 0;
-            alarm_count += control_component(q_web, st_web, state_web, n, limit);
-            alarm_count += control_component(q_dbs, st_dbs, state_dbs, n, limit);
-            alarm_count += control_component(q_iop, st_iop, state_iop, n, limit);
+            alarm_count = control_component(q_web, st_web, state_web, n, limit)
+                + control_component(q_dbs, st_dbs, state_dbs, n, limit)
+                + control_component(q_iop, st_iop, state_iop, n, limit);
 
             inc_count = collect_incidents(state_web, state_dbs, state_iop, n, incidents);
             is_calculated = 1;
@@ -219,15 +200,13 @@ int main(void) {
                 break;
             }
             if (!is_calculated) {
-                err_count = 0;
-                err_count += calc_component_series(web, q_web, st_web, n, k);
-                err_count += calc_component_series(dbs, q_dbs, st_dbs, n, k);
-                err_count += calc_component_series(iop, q_iop, st_iop, n, k);
+                err_count = calc_component_series(web, q_web, st_web, n, k)
+                    + calc_component_series(dbs, q_dbs, st_dbs, n, k)
+                    + calc_component_series(iop, q_iop, st_iop, n, k);
 
-                alarm_count = 0;
-                alarm_count += control_component(q_web, st_web, state_web, n, limit);
-                alarm_count += control_component(q_dbs, st_dbs, state_dbs, n, limit);
-                alarm_count += control_component(q_iop, st_iop, state_iop, n, limit);
+                alarm_count = control_component(q_web, st_web, state_web, n, limit)
+                    + control_component(q_dbs, st_dbs, state_dbs, n, limit)
+                    + control_component(q_iop, st_iop, state_iop, n, limit);
 
                 inc_count = collect_incidents(state_web, state_dbs, state_iop, n, incidents);
                 is_calculated = 1;
@@ -247,4 +226,10 @@ int main(void) {
     } while (choice != MENU_EXIT);
 
     return 0;
+}
+
+static void clear_input(void) {
+    int ch;
+
+    while ((ch = getchar()) != '\n' && ch != EOF);
 }

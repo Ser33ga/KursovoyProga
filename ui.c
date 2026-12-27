@@ -99,15 +99,15 @@ void print_part_comparison(const char name[], const float a[], int n) {
     int cmp;
 
     cmp = compare_interval_parts(a, n, &m1, &m2);
-    if (cmp == CMP_GREATER) {
-        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница %+.2f) -> рост\n",
-            name, m1, m2, m2 - m1);
-    } else if (cmp == CMP_LESS) {
-        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница %+.2f) -> снижение\n",
-            name, m1, m2, m2 - m1);
-    } else if (cmp == CMP_EQUAL) {
+    if (cmp == CMP_INVALID) {
+        return;
+    }
+    if (cmp == CMP_EQUAL) {
         printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница 0.00) -> без изменений\n",
             name, m1, m2);
+    } else {
+        printf("  %-4s: часть 1 = %.2f, часть 2 = %.2f (разница %+.2f) -> %s\n",
+            name, m1, m2, m2 - m1, (cmp == CMP_GREATER) ? "рост" : "снижение");
     }
 }
 
@@ -117,15 +117,16 @@ void print_comp_comparison(const char name_a[], const float a[], const char name
     int cmp;
 
     cmp = compare_components(a, b, n, &ma, &mb);
+    if (cmp == CMP_INVALID) {
+        return;
+    }
+    printf("  %s vs %s: %.2f vs %.2f -> ", name_a, name_b, ma, mb);
     if (cmp == CMP_GREATER) {
-        printf("  %s vs %s: %.2f vs %.2f -> %s выше на %.2f\n",
-            name_a, name_b, ma, mb, name_a, ma - mb);
+        printf("%s выше на %.2f\n", name_a, ma - mb);
     } else if (cmp == CMP_LESS) {
-        printf("  %s vs %s: %.2f vs %.2f -> %s выше на %.2f\n",
-            name_a, name_b, ma, mb, name_b, mb - ma);
-    } else if (cmp == CMP_EQUAL) {
-        printf("  %s vs %s: %.2f vs %.2f -> средние значения равны\n",
-            name_a, name_b, ma, mb);
+        printf("%s выше на %.2f\n", name_b, mb - ma);
+    } else {
+        printf("средние значения равны\n");
     }
 }
 

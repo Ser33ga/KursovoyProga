@@ -1,6 +1,7 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <string.h>
+#include <ctype.h>
 #include <math.h>
 #include "telemetry.h"
 
@@ -26,7 +27,7 @@ static int read_token(FILE *in, char buf[], int buf_size, int stop_at_newline) {
         if (stop_at_newline && ch == '\n') {
             return 0;
         }
-        if (ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') {
+        if (!isspace((unsigned char)ch)) {
             break;
         }
     }
@@ -35,7 +36,7 @@ static int read_token(FILE *in, char buf[], int buf_size, int stop_at_newline) {
     }
 
     len = 0;
-    while (ch != EOF && ch != ' ' && ch != '\t' && ch != '\r' && ch != '\n') {
+    while (ch != EOF && !isspace((unsigned char)ch)) {
         if (len < buf_size - 1) {
             buf[len] = (char)ch;
             len++;
@@ -69,13 +70,14 @@ int load_test_data(float web[], float dbs[], float iop[]) {
 /* Чтение телеметрии формата В из файла с проверкой ошибок */
 int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info) {
     FILE *in;
-    float tmp_web[MAX_POINTS], tmp_dbs[MAX_POINTS], tmp_iop[MAX_POINTS];
-    int has_web[MAX_POINTS], has_dbs[MAX_POINTS], has_iop[MAX_POINTS];
+    float tmp_web[MAX_POINTS] = { 0 }, tmp_dbs[MAX_POINTS] = { 0 }, tmp_iop[MAX_POINTS] = { 0 };
+    int has_web[MAX_POINTS] = { 0 }, has_dbs[MAX_POINTS] = { 0 }, has_iop[MAX_POINTS] = { 0 };
     char tok_comp[TOKEN_LEN], tok_time[TOKEN_LEN], tok_val[TOKEN_LEN];
-    char pending_tok[TOKEN_LEN];
+    char pending_tok[TOKEN_LEN] = "";
     char extra;
-    int i, t, max_t, any_tokens, comp_id, has_pending, time_ok, val_ok;
-    float val;
+    int i, t = 0, max_t = 0, any_tokens = 0, comp_id = COMP_UNKNOWN, has_pending = 0;
+    int time_ok, val_ok;
+    float val = 0.0f;
 
     if (info == NULL || filename == NULL || web == NULL || dbs == NULL || iop == NULL || max_points < 1) {
         return FILE_ERR_OPEN;
@@ -94,23 +96,6 @@ int load_from_file(const char filename[], float web[], float dbs[], float iop[],
     if (in == NULL) {
         return FILE_ERR_OPEN;
     }
-
-    for (i = 0; i < max_points; i++) {
-        tmp_web[i] = 0.0f;
-        tmp_dbs[i] = 0.0f;
-        tmp_iop[i] = 0.0f;
-        has_web[i] = 0;
-        has_dbs[i] = 0;
-        has_iop[i] = 0;
-    }
-
-    t = 0;
-    val = 0.0f;
-    comp_id = COMP_UNKNOWN;
-    max_t = 0;
-    any_tokens = 0;
-    has_pending = 0;
-    pending_tok[0] = '\0';
 
     while (has_pending || read_token(in, tok_comp, TOKEN_LEN, 0)) {
         if (has_pending) {

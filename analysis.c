@@ -193,6 +193,16 @@ float calc_coefficient_of_variation(const float a[], int n) {
     return PERCENT_SCALE * std_dev / fabsf(mean);
 }
 
+static int compare_floats(float a, float b) {
+    if (a - b > EPS) {
+        return CMP_GREATER;
+    }
+    if (b - a > EPS) {
+        return CMP_LESS;
+    }
+    return CMP_EQUAL;
+}
+
 /* Сравнение средних первой [0..n/2-1] и второй [n/2..n-1] частей интервала */
 int compare_interval_parts(const float a[], int n, float *mean_first, float *mean_second) {
     int half;
@@ -215,13 +225,7 @@ int compare_interval_parts(const float a[], int n, float *mean_first, float *mea
     *mean_first = m1;
     *mean_second = m2;
 
-    if (m2 - m1 > EPS) {
-        return CMP_GREATER;
-    }
-    if (m1 - m2 > EPS) {
-        return CMP_LESS;
-    }
-    return CMP_EQUAL;
+    return compare_floats(m2, m1);
 }
 
 /* Сравнение двух компонентов по среднему значению ряда */
@@ -244,13 +248,7 @@ int compare_components(const float a[], const float b[], int n, float *mean_a, f
     *mean_a = ma;
     *mean_b = mb;
 
-    if (ma - mb > EPS) {
-        return CMP_GREATER;
-    }
-    if (mb - ma > EPS) {
-        return CMP_LESS;
-    }
-    return CMP_EQUAL;
+    return compare_floats(ma, mb);
 }
 
 /* Отбор корректно вычисленных значений Q со статусом STATUS_OK */
