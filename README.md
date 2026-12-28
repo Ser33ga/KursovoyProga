@@ -92,13 +92,13 @@ $$
 
 1. Открыть файл `filename` на чтение (`fopen`) и обнулить счётчики структуры `FileLoadInfo`. Если файл не открылся — вернуть `FILE_ERR_OPEN`, не перезаписывая текущие ряды.
 2. Обнулить временные буферы `tmp_web[]`, `tmp_dbs[]`, `tmp_iop[]`, флаги заполнения `has_web[]`, `has_dbs[]`, `has_iop[]`, а также `max_t = 0` и `any_tokens = 0`.
-3. В цикле читать тройки `tok_comp`, `tok_time`, `tok_val` с помощью `read_token` (с учётом границ строк и однотокенного буфера `pending_tok`):
-   - при обрыве записи до конца строки или файла (нет `T` или `X`) увеличить `bad_records` и перейти к следующей записи (`continue`);
-   - проверить через `sscanf` и `isfinite`, что $T \ge 1$ — целое, а $X$ — конечное число; если на месте `T` или `X` встретился код компонента (`WEB`/`DBS`/`IOP`), сохранить его в `pending_tok`, увеличить `bad_records` и перейти к следующей итерации;
+3. В цикле читать тройки `tok_comp`, `t`, `val` напрямую из потока `FILE*` с помощью стандартной функции `fscanf(in, "%31s%*[ \t]%d%*[ \t]%f", tok_comp, &t, &val)`:
+   - если считано меньше трёх полей или сразу после значения `X` обнаружены посторонние непробельные символы (`fscanf(in, "%1[^ \t\r\n]", extra) == 1`), увеличить `bad_records`, пропустить остаток строки (`fscanf(in, "%*[^\n]")`) и перейти к следующей записи (`continue`);
+   - проверить, что $T \ge 1$ и `isfinite(val)` (иначе `bad_records++`);
    - проверить код компонента `WEB`, `DBS`, `IOP` (иначе `unknown_comp++`);
    - проверить границу массива `T <= MAX_POINTS` (иначе `overflow_count++`);
    - записать `val` в `tmp_*[T - 1]`, выставить `has_*[T - 1] = 1`, обновить `max_t`, увеличить `loaded_records`.
-4. Закрыть файл (`fclose`). Если токенов не было — вернуть `FILE_ERR_EMPTY`; если нет корректных записей (`max_t == 0`) — вернуть `FILE_ERR_NO_DATA`. Иначе перенести `tmp_*[0..max_t-1]` в рабочие массивы, подсчитать неполные отсчёты (`incomplete_steps`) и вернуть `n = max_t`.
+4. После цикла проверить флаг ошибки потока `ferror(in)` и корректность закрытия файла `if (fclose(in) != 0)` (при сбое вернуть `FILE_ERR_READ` или `FILE_ERR_CLOSE`). Если токенов не было — вернуть `FILE_ERR_EMPTY`; если нет корректных записей (`max_t == 0`) — вернуть `FILE_ERR_NO_DATA`. Иначе перенести `tmp_*[0..max_t-1]` в рабочие массивы, подсчитать неполные отсчёты (`incomplete_steps`) и вернуть `n = max_t`.
 
 ![Рис. 1. Блок-схема алгоритма чтения телеметрии из файла](Kursach_KT3_File_AlgSchema.svg)
 
@@ -111,7 +111,7 @@ $$
 
 - **[telemetry.h](telemetry.h)** — константы `#define`, структуры `Incident` и `FileLoadInfo`, прототипы функций.
 - **[main.c](main.c)** — точка входа `main()`: интерактивное меню, проверка ввода, настройка $k$ и $L$, вызов модулей обработки и вывода.
-- **[telemetry.c](telemetry.c)** — работа с данными без вывода в консоль: `load_test_data` (тестовые 5 отсчётов) и `load_from_file` (разбор формата `В` с `FileLoadInfo` и защитой от обрыва записи; вспомогательные `static`-функции `read_token`, `get_comp_id`).
+- **[telemetry.c](telemetry.c)** — работа с данными без вывода в консоль: `load_test_data` (тестовые 5 отсчётов) и `load_from_file` (чтение формата `В` напрямую через `fscanf()` с проверками `FileLoadInfo`, `ferror(in)` и `fclose(in) != 0`; вспомогательная `static`-функция `get_comp_id`).
 - **[analysis.c](analysis.c)** — расчётные функции без вывода в консоль: `calc_derived_q`, `calc_component_series`, `check_state`, `control_component`, `collect_incidents`, базовые статистики (`calc_mean`, `calc_min`, `calc_max`, `calc_range`, `calc_coefficient_of_variation`), `compare_interval_parts`, `compare_components`, `collect_valid_q`.
 - **[ui.c](ui.c)** — вывод результатов: `print_telemetry`, `print_component_report`, `print_incidents`, `print_series_stats_row`, `print_q_stats_row`, `print_part_comparison`, `print_comp_comparison`, `print_statistics_report`.
 
@@ -239,18 +239,20 @@ $$
 
 Поиск аномальных отклонений и инцидентов реализован функциями `check_state`, `control_component` и `collect_incidents`:
 
-1. **Оценка состояния компонента (`check_state`, `control_component`):**
-   - при `STATUS_NO_HISTORY` состояние — `STATE_NORMAL` (`НОРМА`);
-   - при `STATUS_DIV_ZERO` или `STATUS_INVALID` состояние — `STATE_ERROR` (`ОШИБКА`);
-   - при $Q[i] < -L$ или $Q[i] > L$ (т.е. $|Q[i]| > L$) состояние — `STATE_ALARM` (`ТРЕВОГА`), счётчик тревог увеличивается;
-   - иначе состояние — `STATE_NORMAL` (`НОРМА`).
-2. **Фиксация инцидентов (`collect_incidents`):** для каждого отсчёта $i = 0 \dots n-1$ проверяется правило варианта 3:
+**1. Оценка состояния компонента (`check_state`, `control_component`):**
 
-   $$
-   \text{Incident}(t) = (S_{\text{WEB}}[t] = \text{ТРЕВОГА}) \land ((S_{\text{DBS}}[t] = \text{ТРЕВОГА}) \lor (S_{\text{IOP}}[t] = \text{ТРЕВОГА}))
-   $$
+- при `STATUS_NO_HISTORY` состояние — `STATE_NORMAL` (`НОРМА`);
+- при `STATUS_DIV_ZERO` или `STATUS_INVALID` состояние — `STATE_ERROR` (`ОШИБКА`);
+- при $Q[i] < -L$ или $Q[i] > L$ (т.е. $|Q[i]| > L$) состояние — `STATE_ALARM` (`ТРЕВОГА`), счётчик тревог увеличивается;
+- иначе состояние — `STATE_NORMAL` (`НОРМА`).
 
-   При выполнении правила подсчитывается число проблемных узлов (`count` — 2 или 3) и в `incidents[inc_count]` записывается структура `{ i + 1, 1, count }`.
+**2. Фиксация инцидентов (`collect_incidents`):** для каждого отсчёта $i = 0 \dots n-1$ проверяется правило варианта 3:
+
+$$
+\text{Incident}(t) = (S_{\text{WEB}}[t] = \text{ТРЕВОГА}) \land ((S_{\text{DBS}}[t] = \text{ТРЕВОГА}) \lor (S_{\text{IOP}}[t] = \text{ТРЕВОГА}))
+$$
+
+При выполнении правила подсчитывается число проблемных узлов (`count` — 2 или 3) и в `incidents[inc_count]` записывается структура `{ i + 1, 1, count }`.
 
 ![Рис. 3. Блок-схема алгоритма контроля состояний и выявления инцидентов](Kursach_KT1_Control_AlgSchema.svg)
 
@@ -276,49 +278,49 @@ $$
 
 Пункты 1–4 считаются и для исходных рядов (`web[]`, `dbs[]`, `iop[]`, длина $n$), и для корректных значений $Q$ (`valid_q[]`, длина $m$):
 
-1. **Среднее арифметическое (`calc_mean`):**
+**1. Среднее арифметическое (`calc_mean`):**
 
-   $$
-   \bar{x} = \frac{1}{n} \sum_{i=0}^{n-1} a[i]
-   $$
+$$
+\bar{x} = \frac{1}{n} \sum_{i=0}^{n-1} a[i]
+$$
 
-   При `a == NULL` или $n \le 0$ возвращается `0.0f`.
+При `a == NULL` или $n \le 0$ возвращается `0.0f`.
 
-2. **Минимум и максимум (`calc_min`, `calc_max`):**
+**2. Минимум и максимум (`calc_min`, `calc_max`):**
 
-   $$
-   x_{\min} = \min_{0 \le i < n} a[i], \qquad x_{\max} = \max_{0 \le i < n} a[i]
-   $$
+$$
+x_{\min} = \min_{0 \le i < n} a[i], \qquad x_{\max} = \max_{0 \le i < n} a[i]
+$$
 
-3. **Размах выборки (`calc_range`):**
+**3. Размах выборки (`calc_range`):**
 
-   $$
-   R = x_{\max} - x_{\min}
-   $$
+$$
+R = x_{\max} - x_{\min}
+$$
 
-4. **Коэффициент вариации (`calc_coefficient_of_variation`):**
+**4. Коэффициент вариации (`calc_coefficient_of_variation`):**
 
-   $$
-   \sigma = \sqrt{\frac{1}{n} \sum_{i=0}^{n-1} (a[i] - \bar{x})^2}, \qquad V = \begin{cases} 0, & |\bar{x}| < 10^{-6} \text{ или } n \le 0, \\ \dfrac{\sigma}{|\bar{x}|} \cdot 100\%, & |\bar{x}| \ge 10^{-6}. \end{cases}
-   $$
+$$
+\sigma = \sqrt{\frac{1}{n} \sum_{i=0}^{n-1} (a[i] - \bar{x})^2}, \qquad V = \begin{cases} 0, & |\bar{x}| < 10^{-6} \text{ или } n \le 0, \\ \dfrac{\sigma}{|\bar{x}|} \cdot 100\%, & |\bar{x}| \ge 10^{-6}. \end{cases}
+$$
 
-   Использование $|\bar{x}|$ в знаменателе работает и для отрицательных рядов (например, `q_iop[]`), а проверка $|\bar{x}| < \text{EPS}$ защищает от деления на ноль.
+Использование $|\bar{x}|$ в знаменателе работает и для отрицательных рядов (например, `q_iop[]`), а проверка $|\bar{x}| < \text{EPS}$ защищает от деления на ноль.
 
-5. **Сравнение частей интервала (`compare_interval_parts`)** — для исходных рядов. При $n \ge 2$ интервал делится на `a[0 .. h-1]` ($h = \lfloor n / 2 \rfloor$) и `a[h .. n-1]` (при нечётном $n$ средний отсчёт попадает во вторую часть):
+**5. Сравнение частей интервала (`compare_interval_parts`)** — для исходных рядов. При $n \ge 2$ интервал делится на `a[0 .. h-1]` ($h = \lfloor n / 2 \rfloor$) и `a[h .. n-1]` (при нечётном $n$ средний отсчёт попадает во вторую часть):
 
-   $$
-   \bar{x}_1 = \frac{1}{h} \sum_{i=0}^{h-1} a[i], \qquad \bar{x}_2 = \frac{1}{n - h} \sum_{i=h}^{n-1} a[i], \qquad \Delta = \bar{x}_2 - \bar{x}_1
-   $$
+$$
+\bar{x}_1 = \frac{1}{h} \sum_{i=0}^{h-1} a[i], \qquad \bar{x}_2 = \frac{1}{n - h} \sum_{i=h}^{n-1} a[i], \qquad \Delta = \bar{x}_2 - \bar{x}_1
+$$
 
-   Возвращает `CMP_GREATER` ($+1$, рост) при $\Delta > 10^{-6}$, `CMP_LESS` ($-1$, снижение) при $\Delta < -10^{-6}$, `CMP_EQUAL` ($0$, без изменений) при $|\Delta| \le 10^{-6}$ и `CMP_INVALID` ($-2$) при $n < 2$.
+Возвращает `CMP_GREATER` ($+1$, рост) при $\Delta > 10^{-6}$, `CMP_LESS` ($-1$, снижение) при $\Delta < -10^{-6}$, `CMP_EQUAL` ($0$, без изменений) при $|\Delta| \le 10^{-6}$ и `CMP_INVALID` ($-2$) при $n < 2$.
 
-6. **Сравнение компонентов между собой (`compare_components`)** — попарно для `(web[], dbs[])`, `(web[], iop[])`, `(dbs[], iop[])`:
+**6. Сравнение компонентов между собой (`compare_components`)** — попарно для `(web[], dbs[])`, `(web[], iop[])`, `(dbs[], iop[])`:
 
-   $$
-   \bar{x}_A = \frac{1}{n} \sum_{i=0}^{n-1} a[i], \qquad \bar{x}_B = \frac{1}{n} \sum_{i=0}^{n-1} b[i]
-   $$
+$$
+\bar{x}_A = \frac{1}{n} \sum_{i=0}^{n-1} a[i], \qquad \bar{x}_B = \frac{1}{n} \sum_{i=0}^{n-1} b[i]
+$$
 
-   Возвращает `CMP_GREATER` ($+1$, выше A), `CMP_LESS` ($-1$, выше B), `CMP_EQUAL` ($0$, равны) или `CMP_INVALID` ($-2$) при $n \le 0$.
+Возвращает `CMP_GREATER` ($+1$, выше A), `CMP_LESS` ($-1$, выше B), `CMP_EQUAL` ($0$, равны) или `CMP_INVALID` ($-2$) при $n \le 0$.
 
 ### 12.2. Блок-схема статистического анализа
 
@@ -565,7 +567,7 @@ IOP        3       -4.63        -4.74      -4.52      0.21        1.89
 | 7 | **Деление на ноль в $Q$** | Ручной ввод, $n = 4$, $k = 2$, `DBS = {50, 0, 52, 0}` | На $t = 4$ — `ОШИБКА (/0)` и состояние `ОШИБКА`; `collect_valid_q` исключает точку (для `q_dbs[]` остаётся $m = 1$: `+3.92%`) | Пройден |
 | 8 | **Несуществующий и пустой файл** | `no_file.txt`, `empty.txt` | `FILE_ERR_OPEN` / `FILE_ERR_EMPTY`, сообщение об ошибке, прошлые данные не затираются | Пройден |
 | 9 | **Ошибки формата, неизвестный код, переполнение** | `test_err.txt`: 15 верных + `CPU 2 40.0`, `WEB abc 46.0`, `IOP 105 30.0` | Загружено 5 отсчётов (15 записей), 3 предупреждения (`bad_records = 1`, `unknown_comp = 1`, `overflow_count = 1`) | Пройден |
-| 10 | **Неполные отсчёты, обрыв записи, неконечный ввод** | Пропуск компонента, обрыв `DBS 2`, ввод `inf`/букв | Обрыв попадает в `bad_records` без потери следующих записей; при неполном отсчёте ставится `0.00` с предупреждением; ручной ввод отклоняет нечисла и `!isfinite` | Пройден |
+| 10 | **Неполные отсчёты, обрыв записи, неконечный ввод** | Пропуск компонента, обрыв `DBS 2`, ввод `inf`/букв | Обрыв строки фиксируется в `bad_records` с пропуском остатка строки через `fscanf`; при неполном отсчёте ставится `0.00` с предупреждением; ручной ввод отклоняет нечисла и `!isfinite` | Пройден |
 
 #### Фрагменты вывода программы на граничных случаях
 

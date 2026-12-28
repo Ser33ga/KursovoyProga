@@ -4,6 +4,7 @@
 #define MAX_POINTS 100
 #define MAX_FILENAME 128
 #define TOKEN_LEN 32
+#define EXTRA_BUF_LEN 2
 #define TEST_POINTS 5
 #define DEFAULT_K 3
 #define DEFAULT_L 2.0f
@@ -32,6 +33,8 @@
 #define FILE_ERR_OPEN -1
 #define FILE_ERR_EMPTY -2
 #define FILE_ERR_NO_DATA -3
+#define FILE_ERR_READ -4
+#define FILE_ERR_CLOSE -5
 
 #define CMP_INVALID -2
 #define CMP_LESS -1

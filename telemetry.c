@@ -1,7 +1,6 @@
 ﻿#define _CRT_SECURE_NO_WARNINGS
 #include <stdio.h>
 #include <string.h>
-#include <ctype.h>
 #include <math.h>
 #include "telemetry.h"
 
@@ -17,38 +16,6 @@ static int get_comp_id(const char tok[]) {
         return COMP_IOP;
     }
     return COMP_UNKNOWN;
-}
-
-/* Чтение очередного токена с возможностью остановки на границе строки */
-static int read_token(FILE *in, char buf[], int buf_size, int stop_at_newline) {
-    int ch, len;
-
-    while ((ch = fgetc(in)) != EOF) {
-        if (stop_at_newline && ch == '\n') {
-            return 0;
-        }
-        if (!isspace((unsigned char)ch)) {
-            break;
-        }
-    }
-    if (ch == EOF) {
-        return 0;
-    }
-
-    len = 0;
-    while (ch != EOF && !isspace((unsigned char)ch)) {
-        if (len < buf_size - 1) {
-            buf[len] = (char)ch;
-            len++;
-        }
-        ch = fgetc(in);
-    }
-    buf[len] = '\0';
-
-    if (ch == '\n') {
-        ungetc(ch, in);
-    }
-    return 1;
 }
 
 /* Загрузка встроенного тестового набора варианта 3 */
@@ -67,16 +34,14 @@ int load_test_data(float web[], float dbs[], float iop[]) {
     return TEST_POINTS;
 }
 
-/* Чтение телеметрии формата В из файла с проверкой ошибок */
+/* Чтение телеметрии формата В из файла через fscanf с проверкой ошибок */
 int load_from_file(const char filename[], float web[], float dbs[], float iop[], int max_points, FileLoadInfo *info) {
     FILE *in;
     float tmp_web[MAX_POINTS] = { 0 }, tmp_dbs[MAX_POINTS] = { 0 }, tmp_iop[MAX_POINTS] = { 0 };
     int has_web[MAX_POINTS] = { 0 }, has_dbs[MAX_POINTS] = { 0 }, has_iop[MAX_POINTS] = { 0 };
-    char tok_comp[TOKEN_LEN], tok_time[TOKEN_LEN], tok_val[TOKEN_LEN];
-    char pending_tok[TOKEN_LEN] = "";
-    char extra;
-    int i, t = 0, max_t = 0, any_tokens = 0, comp_id = COMP_UNKNOWN, has_pending = 0;
-    int time_ok, val_ok;
+    char tok_comp[TOKEN_LEN], extra[EXTRA_BUF_LEN];
+    int i, t = 0, max_t = 0, any_tokens = 0, comp_id = COMP_UNKNOWN;
+    int read_res = 0, read_err = 0, close_err = 0;
     float val = 0.0f;
 
     if (info == NULL || filename == NULL || web == NULL || dbs == NULL || iop == NULL || max_points < 1) {
@@ -97,40 +62,22 @@ int load_from_file(const char filename[], float web[], float dbs[], float iop[],
         return FILE_ERR_OPEN;
     }
 
-    while (has_pending || read_token(in, tok_comp, TOKEN_LEN, 0)) {
-        if (has_pending) {
-            strcpy(tok_comp, pending_tok);
-            has_pending = 0;
-        }
+    while ((read_res = fscanf(in, "%31s%*[ \t]%d%*[ \t]%f", tok_comp, &t, &val)) != EOF) {
         any_tokens = 1;
 
-        if (!read_token(in, tok_time, TOKEN_LEN, 1)) {
+        if (read_res != INPUT_TRIPLE) {
             info->bad_records++;
+            fscanf(in, "%*[^\n]");
             continue;
         }
 
-        time_ok = (sscanf(tok_time, "%d%c", &t, &extra) == 1 && t >= 1);
-        if (!time_ok && get_comp_id(tok_time) != COMP_UNKNOWN) {
-            strcpy(pending_tok, tok_time);
-            has_pending = 1;
+        if (fscanf(in, "%1[^ \t\r\n]", extra) == 1) {
             info->bad_records++;
+            fscanf(in, "%*[^\n]");
             continue;
         }
 
-        if (!read_token(in, tok_val, TOKEN_LEN, 1)) {
-            info->bad_records++;
-            continue;
-        }
-
-        val_ok = (sscanf(tok_val, "%f%c", &val, &extra) == 1 && isfinite(val));
-        if (!val_ok && get_comp_id(tok_val) != COMP_UNKNOWN) {
-            strcpy(pending_tok, tok_val);
-            has_pending = 1;
-            info->bad_records++;
-            continue;
-        }
-
-        if (!time_ok || !val_ok) {
+        if (t < 1 || !isfinite(val)) {
             info->bad_records++;
             continue;
         }
@@ -163,7 +110,19 @@ int load_from_file(const char filename[], float web[], float dbs[], float iop[],
         info->loaded_records++;
     }
 
-    fclose(in);
+    if (ferror(in)) {
+        read_err = 1;
+    }
+    if (fclose(in) != 0) {
+        close_err = 1;
+    }
+
+    if (read_err) {
+        return FILE_ERR_READ;
+    }
+    if (close_err) {
+        return FILE_ERR_CLOSE;
+    }
 
     if (!any_tokens) {
         return FILE_ERR_EMPTY;

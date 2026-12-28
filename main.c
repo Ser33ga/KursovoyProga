@@ -96,6 +96,10 @@ int main(void) {
             file_res = load_from_file(filename, web, dbs, iop, MAX_POINTS, &file_info);
             if (file_res == FILE_ERR_OPEN) {
                 printf("Ошибка: не удалось открыть файл \"%s\".\n\n", filename);
+            } else if (file_res == FILE_ERR_READ) {
+                printf("Ошибка: сбой чтения файла \"%s\".\n\n", filename);
+            } else if (file_res == FILE_ERR_CLOSE) {
+                printf("Ошибка: не удалось корректно закрыть файл \"%s\".\n\n", filename);
             } else if (file_res == FILE_ERR_EMPTY) {
                 printf("Ошибка: файл \"%s\" пуст.\n\n", filename);
             } else if (file_res == FILE_ERR_NO_DATA) {
